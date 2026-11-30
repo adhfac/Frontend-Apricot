@@ -5,12 +5,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Sesuaikan URL backend:
 // - Android Emulator  : "http://10.0.2.2:8000"
 // - HP Fisik (1 WiFi) : "http://192.168.x.x:8000" (cek lewat ipconfig di laptop)
 // - Cloudflare Tunnel : "https://xxxx.trycloudflare.com"
-const String baseUrl = "http://localhost:8000";
+//
+// Nilai di bawah hanyalah DEFAULT. Alamat server bisa diganti kapan saja
+// lewat tombol pengaturan (ikon gir) di pojok kanan atas aplikasi, dan
+// pilihan terakhir akan tersimpan di perangkat.
+const String defaultBaseUrl =
+    "https://producer-cloth-southampton-proprietary.trycloudflare.com";
+const String _prefsBaseUrlKey = 'apricot_base_url';
+
+/// Alamat backend yang sedang aktif (bisa diubah saat aplikasi berjalan).
+String baseUrl = defaultBaseUrl;
+
+/// Merapikan input alamat server. Mengembalikan null jika tidak valid.
+String? normalizeServerUrl(String raw) {
+  var url = raw.trim();
+  if (url.isEmpty) return null;
+  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    url = 'http://$url';
+  }
+  while (url.endsWith('/')) {
+    url = url.substring(0, url.length - 1);
+  }
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.host.isEmpty) return null;
+  return url;
+}
 
 // ─────────────────────────────────────────────────────────────
 //  PALET WARNA — Vintage Modern
@@ -49,7 +74,15 @@ TextStyle _f(
   );
 }
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_prefsBaseUrlKey);
+    if (saved != null && saved.isNotEmpty) baseUrl = saved;
+  } catch (_) {
+    // Jika penyimpanan gagal dibaca, pakai alamat default.
+  }
   runApp(const ApricotApp());
 }
 
@@ -291,6 +324,43 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _openServerSettings() async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _ServerSettingsDialog(initialUrl: baseUrl),
+    );
+    if (result == null || !mounted) return;
+
+    setState(() => baseUrl = result);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (result == defaultBaseUrl) {
+        await prefs.remove(_prefsBaseUrlKey);
+      } else {
+        await prefs.setString(_prefsBaseUrlKey, result);
+      }
+    } catch (_) {
+      // Tetap dipakai selama aplikasi berjalan walau gagal disimpan.
+    }
+
+    _fetchSuggestedPrompts();
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.ink,
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Alamat server diperbarui:\n$result',
+            style: _f(13.5, color: AppColors.cream, height: 1.35),
+          ),
+        ),
+      );
+  }
+
   void _clearChat() {
     if (_isGenerating) return;
     setState(() {
@@ -375,6 +445,13 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
       actions: [
+        IconButton(
+          tooltip: 'Alamat Server',
+          onPressed: _isGenerating ? null : _openServerSettings,
+          icon: const Icon(Icons.settings_ethernet_rounded),
+          color: AppColors.amber,
+          disabledColor: AppColors.cream.withOpacity(0.35),
+        ),
         if (_messages.isNotEmpty)
           IconButton(
             tooltip: 'Percakapan Baru',
@@ -835,6 +912,257 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+//  DIALOG PENGATURAN ALAMAT SERVER
+// ─────────────────────────────────────────────────────────────
+class _ServerSettingsDialog extends StatefulWidget {
+  final String initialUrl;
+  const _ServerSettingsDialog({required this.initialUrl});
+
+  @override
+  State<_ServerSettingsDialog> createState() => _ServerSettingsDialogState();
+}
+
+class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
+  late final TextEditingController _urlController = TextEditingController(
+    text: widget.initialUrl,
+  );
+
+  String? _error;
+  String? _testMessage;
+  bool _testOk = false;
+  bool _testing = false;
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  void _applyText(String value) {
+    _urlController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    setState(() {
+      _error = null;
+      _testMessage = null;
+    });
+  }
+
+  Future<void> _testConnection() async {
+    final url = normalizeServerUrl(_urlController.text);
+    if (url == null) {
+      setState(() {
+        _error = 'Alamat tidak valid. Contoh: http://10.0.2.2:8000';
+        _testMessage = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _error = null;
+      _testing = true;
+      _testMessage = null;
+    });
+
+    try {
+      final response = await http
+          .get(Uri.parse('$url/api/prompts'))
+          .timeout(const Duration(seconds: 6));
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _testOk = response.statusCode == 200;
+        _testMessage = _testOk
+            ? 'Terhubung ke server.'
+            : 'Server merespons dengan status ${response.statusCode}.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _testOk = false;
+        _testMessage = 'Tidak dapat terhubung. Periksa alamat dan server.';
+      });
+    }
+  }
+
+  void _save() {
+    final url = normalizeServerUrl(_urlController.text);
+    if (url == null) {
+      setState(() {
+        _error = 'Alamat tidak valid. Contoh: http://10.0.2.2:8000';
+      });
+      return;
+    }
+    Navigator.of(context).pop(url);
+  }
+
+  OutlineInputBorder _border(Color color, double width) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(color: color, width: width),
+  );
+
+  Widget _presetChip(String label, String value) {
+    return ActionChip(
+      label: Text(label, style: _f(12.5)),
+      backgroundColor: AppColors.cream,
+      side: const BorderSide(color: AppColors.line),
+      visualDensity: VisualDensity.compact,
+      onPressed: () => _applyText(value),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.paper,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppColors.ink, width: 1.2),
+      ),
+      title: Text('Alamat Server', style: _f(24)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Isi alamat backend FastAPI yang sedang aktif. Berguna bila link Cloudflare Tunnel berganti.',
+              style: _f(
+                13.5,
+                color: AppColors.ink.withOpacity(0.78),
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _urlController,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: _f(14.5),
+              cursorColor: AppColors.burnt,
+              onChanged: (_) => setState(() {
+                _error = null;
+                _testMessage = null;
+              }),
+              decoration: InputDecoration(
+                hintText: 'https://xxxx.trycloudflare.com',
+                hintStyle: _f(14, color: AppColors.ink.withOpacity(0.5)),
+                errorText: _error,
+                errorStyle: _f(12.5, color: Colors.red.shade800),
+                filled: true,
+                fillColor: AppColors.cream,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                border: _border(AppColors.ink, 1.2),
+                enabledBorder: _border(AppColors.ink, 1.2),
+                focusedBorder: _border(AppColors.burnt, 2),
+                errorBorder: _border(Colors.red.shade800, 1.2),
+                focusedErrorBorder: _border(Colors.red.shade800, 2),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 0,
+              children: [
+                _presetChip('Emulator Android', 'http://10.0.2.2:8000'),
+                _presetChip('Localhost', 'http://localhost:8000'),
+                _presetChip('WiFi lokal', 'http://192.168.'),
+                _presetChip('Tunnel', 'https://'),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _testing ? null : _testConnection,
+                  icon: _testing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.wifi_tethering_rounded, size: 18),
+                  label: Text('Tes koneksi', style: _f(13.5)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.ink,
+                    side: const BorderSide(color: AppColors.ink),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (_testMessage != null)
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          _testOk
+                              ? Icons.check_circle_rounded
+                              : Icons.error_rounded,
+                          size: 16,
+                          color: _testOk
+                              ? AppColors.burnt
+                              : Colors.red.shade800,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            _testMessage!,
+                            style: _f(
+                              12.5,
+                              color: _testOk
+                                  ? AppColors.ink
+                                  : Colors.red.shade800,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      actions: [
+        TextButton(
+          onPressed: () => _applyText(defaultBaseUrl),
+          style: TextButton.styleFrom(foregroundColor: AppColors.burnt),
+          child: Text('Reset', style: _f(14, color: AppColors.burnt)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          style: TextButton.styleFrom(foregroundColor: AppColors.ink),
+          child: Text('Batal', style: _f(14)),
+        ),
+        FilledButton(
+          onPressed: _save,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.amber,
+            foregroundColor: AppColors.ink,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: const BorderSide(color: AppColors.ink, width: 1.2),
+            ),
+          ),
+          child: Text('Simpan', style: _f(14)),
+        ),
+      ],
     );
   }
 }
