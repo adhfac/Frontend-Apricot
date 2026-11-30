@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 
 // Sesuaikan URL backend:
@@ -10,6 +11,43 @@ import 'package:http/http.dart' as http;
 // - HP Fisik (1 WiFi) : "http://192.168.x.x:8000" (cek lewat ipconfig di laptop)
 // - Cloudflare Tunnel : "https://xxxx.trycloudflare.com"
 const String baseUrl = "http://localhost:8000";
+
+// ─────────────────────────────────────────────────────────────
+//  PALET WARNA — Vintage Modern
+// ─────────────────────────────────────────────────────────────
+class AppColors {
+  AppColors._();
+
+  static const Color cream = Color(0xFFF9E6A8); // latar utama
+  static const Color amber = Color(0xFFF2A900); // aksen utama
+  static const Color burnt = Color(0xFFCC6F00); // aksen sekunder
+  static const Color ink = Color(0xFF4D2A00); // teks & struktur
+
+  // Turunan dari palet (tint) untuk permukaan & garis
+  static const Color paper = Color(0xFFFDF3D1); // krem lebih terang (kartu)
+  static const Color paperDeep = Color(0xFFF3DA92); // krem lebih gelap (kode)
+  static const Color line = Color(0x594D2A00); // ink 35%
+  static const Color lineSoft = Color(0x264D2A00); // ink 15%
+}
+
+TextStyle _f(
+  double size, {
+  Color color = AppColors.ink,
+  double? height,
+  double? letterSpacing,
+  FontStyle? fontStyle,
+}) {
+  // Trocchi hanya tersedia dalam satu bobot (regular),
+  // hierarki dibangun lewat ukuran, warna, dan jarak.
+  return GoogleFonts.trocchi(
+    fontSize: size,
+    color: color,
+    height: height,
+    letterSpacing: letterSpacing,
+    fontStyle: fontStyle,
+    fontWeight: FontWeight.w400,
+  );
+}
 
 void main() {
   runApp(const ApricotApp());
@@ -20,15 +58,48 @@ class ApricotApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: AppColors.amber,
+          brightness: Brightness.light,
+        ).copyWith(
+          primary: AppColors.ink,
+          onPrimary: AppColors.cream,
+          primaryContainer: AppColors.amber,
+          onPrimaryContainer: AppColors.ink,
+          secondary: AppColors.burnt,
+          onSecondary: AppColors.cream,
+          secondaryContainer: AppColors.paperDeep,
+          onSecondaryContainer: AppColors.ink,
+          tertiary: AppColors.amber,
+          surface: AppColors.cream,
+          onSurface: AppColors.ink,
+          outline: AppColors.line,
+          outlineVariant: AppColors.lineSoft,
+        );
+
+    final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+
     return MaterialApp(
       title: 'Apricot',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0D47A1),
-          brightness: Brightness.light,
+      theme: base.copyWith(
+        scaffoldBackgroundColor: AppColors.cream,
+        // Memakai fontFamily dari GoogleFonts.trocchi() (bukan trocchiTextTheme)
+        // agar tidak bentrok dengan tipe TextTheme dari paket material_ui.
+        textTheme: base.textTheme.apply(
+          fontFamily: GoogleFonts.trocchi().fontFamily,
+          bodyColor: AppColors.ink,
+          displayColor: AppColors.ink,
         ),
-        useMaterial3: true,
+        textSelectionTheme: TextSelectionThemeData(
+          cursorColor: AppColors.burnt,
+          selectionColor: AppColors.amber.withOpacity(0.35),
+          selectionHandleColor: AppColors.burnt,
+        ),
+        progressIndicatorTheme: const ProgressIndicatorThemeData(
+          color: AppColors.burnt,
+        ),
       ),
       home: const ChatScreen(),
     );
@@ -227,119 +298,108 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  // ───────────────────────────────────────────────────────────
+  //  BUILD
+  // ───────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: colorScheme.primary,
-        foregroundColor: colorScheme.onPrimary,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Apricot',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            Text(
-              'Asisten Panduan Coretax DJP',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w400),
-            ),
-          ],
-        ),
-        actions: [
-          if (_messages.isNotEmpty)
-            IconButton(
-              tooltip: 'Percakapan Baru',
-              onPressed: _isGenerating ? null : _clearChat,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-        ],
-      ),
+      backgroundColor: AppColors.cream,
+      appBar: _buildAppBar(),
       body: Column(
         children: [
           Expanded(
             child: _messages.isEmpty
-                ? _buildEmptyState(colorScheme)
+                ? _buildEmptyState()
                 : ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 16,
-                    ),
+                    padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
                     itemCount: _messages.length,
                     itemBuilder: (context, index) {
-                      return _buildMessageBubble(_messages[index], colorScheme);
+                      return _buildMessageBubble(_messages[index]);
                     },
                   ),
           ),
-          _buildInputBar(colorScheme),
+          _buildInputBar(),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyState(ColorScheme colorScheme) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: AppColors.ink,
+      foregroundColor: AppColors.cream,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      toolbarHeight: 68,
+      titleSpacing: 16,
+      title: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.amber,
+              border: Border.all(color: AppColors.cream, width: 1.5),
+            ),
+            child: Container(
+              margin: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: colorScheme.primaryContainer,
                 shape: BoxShape.circle,
+                border: Border.all(color: AppColors.ink, width: 1),
               ),
-              child: Icon(
+              child: const Icon(
                 Icons.account_balance_rounded,
-                size: 40,
-                color: colorScheme.onPrimaryContainer,
+                size: 19,
+                color: AppColors.ink,
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Tanya Seputar Coretax DJP',
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Jawaban disusun langsung berdasarkan Buku Panduan Resmi Coretax DJP lengkap dengan rujukan modul dan halaman.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 13.5),
-            ),
-            const SizedBox(height: 24),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Pertanyaan Pemantik:',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade700,
-                ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Apricot',
+                style: _f(26, color: AppColors.cream, letterSpacing: 0.6),
               ),
+              Text(
+                'Asisten Panduan Coretax DJP',
+                style: _f(12, color: AppColors.amber, letterSpacing: 0.3),
+              ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        if (_messages.isNotEmpty)
+          IconButton(
+            tooltip: 'Percakapan Baru',
+            onPressed: _isGenerating ? null : _clearChat,
+            icon: const Icon(Icons.refresh_rounded),
+            color: AppColors.cream,
+            disabledColor: AppColors.cream.withOpacity(0.35),
+          ),
+        const SizedBox(width: 4),
+      ],
+      // Garis ganda ala bingkai cetak vintage
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(6),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 3,
+              width: double.infinity,
+              child: ColoredBox(color: AppColors.amber),
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _suggestedPrompts.map((prompt) {
-                return ActionChip(
-                  avatar: Icon(
-                    Icons.bolt_rounded,
-                    size: 16,
-                    color: colorScheme.primary,
-                  ),
-                  label: Text(prompt, style: const TextStyle(fontSize: 13)),
-                  backgroundColor: colorScheme.surfaceContainerLow,
-                  side: BorderSide(color: colorScheme.outlineVariant),
-                  onPressed: () => _sendMessage(prompt),
-                );
-              }).toList(),
+            SizedBox(height: 2),
+            SizedBox(
+              height: 1,
+              width: double.infinity,
+              child: ColoredBox(color: AppColors.burnt),
             ),
           ],
         ),
@@ -347,180 +407,432 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _buildMessageBubble(ChatMessage message, ColorScheme colorScheme) {
+  Widget _buildOrnamentDivider() {
+    return Row(
+      children: [
+        const Expanded(child: Divider(color: AppColors.line, height: 1)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Transform.rotate(
+            angle: 0.785398, // 45°
+            child: Container(width: 7, height: 7, color: AppColors.burnt),
+          ),
+        ),
+        const Expanded(child: Divider(color: AppColors.line, height: 1)),
+      ],
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 28, 22, 20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Medali bergaris ganda
+            Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.amber,
+                border: Border.all(color: AppColors.ink, width: 2),
+                boxShadow: const [
+                  BoxShadow(color: AppColors.ink, offset: Offset(3, 3)),
+                ],
+              ),
+              child: Container(
+                margin: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.ink, width: 1),
+                ),
+                child: const Icon(
+                  Icons.account_balance_rounded,
+                  size: 38,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+            const SizedBox(height: 22),
+            Text(
+              'Tanya Seputar Coretax DJP',
+              textAlign: TextAlign.center,
+              style: _f(26, height: 1.2),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Jawaban disusun langsung berdasarkan Buku Panduan Resmi Coretax DJP lengkap dengan rujukan modul dan halaman.',
+              textAlign: TextAlign.center,
+              style: _f(
+                14.5,
+                color: AppColors.ink.withOpacity(0.78),
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 22),
+            _buildOrnamentDivider(),
+            const SizedBox(height: 18),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Pertanyaan Pemantik',
+                style: _f(16, color: AppColors.burnt, letterSpacing: 0.3),
+              ),
+            ),
+            const SizedBox(height: 10),
+            ..._suggestedPrompts.map(_buildPromptCard),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPromptCard(String prompt) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: AppColors.paper,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          splashColor: AppColors.amber.withOpacity(0.3),
+          highlightColor: AppColors.amber.withOpacity(0.15),
+          onTap: () => _sendMessage(prompt),
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.line, width: 1),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 5,
+                    decoration: const BoxDecoration(
+                      color: AppColors.amber,
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(9),
+                        bottomLeft: Radius.circular(9),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Text(prompt, style: _f(14.5, height: 1.35)),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(right: 12),
+                    child: Icon(
+                      Icons.arrow_outward_rounded,
+                      size: 18,
+                      color: AppColors.burnt,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  MarkdownStyleSheet _markdownStyle() {
+    final body = _f(15, height: 1.55);
+    return MarkdownStyleSheet(
+      p: body,
+      pPadding: const EdgeInsets.only(bottom: 2),
+      strong: _f(
+        15,
+        color: AppColors.burnt,
+        height: 1.55,
+      ).copyWith(fontWeight: FontWeight.w400),
+      em: body.copyWith(fontStyle: FontStyle.italic),
+      h1: _f(22, height: 1.3),
+      h2: _f(19, color: AppColors.burnt, height: 1.3),
+      h3: _f(17, color: AppColors.burnt, height: 1.3),
+      listBullet: _f(15, color: AppColors.burnt),
+      listIndent: 20,
+      a: _f(15, color: AppColors.burnt).copyWith(
+        decoration: TextDecoration.underline,
+        decorationColor: AppColors.burnt,
+      ),
+      code: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 13,
+        color: AppColors.ink,
+        backgroundColor: AppColors.paperDeep,
+      ),
+      codeblockPadding: const EdgeInsets.all(12),
+      codeblockDecoration: BoxDecoration(
+        color: AppColors.paperDeep,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.line),
+      ),
+      blockquotePadding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+      blockquoteDecoration: const BoxDecoration(
+        color: AppColors.cream,
+        border: Border(left: BorderSide(color: AppColors.amber, width: 4)),
+      ),
+      horizontalRuleDecoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.line)),
+      ),
+      tableHead: _f(14.5, color: AppColors.burnt),
+      tableBody: _f(14.5),
+      tableBorder: TableBorder.all(color: AppColors.line, width: 1),
+      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    );
+  }
+
+  Widget _buildBotAvatar() {
+    return Container(
+      width: 28,
+      height: 28,
+      margin: const EdgeInsets.only(top: 2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.amber,
+        border: Border.all(color: AppColors.ink, width: 1.2),
+      ),
+      child: const Icon(
+        Icons.account_balance_rounded,
+        size: 14,
+        color: AppColors.ink,
+      ),
+    );
+  }
+
+  Widget _buildMessageBubble(ChatMessage message) {
     if (message.isUser) {
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
-          margin: const EdgeInsets.only(bottom: 14, left: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: colorScheme.primary,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(16),
-              topRight: Radius.circular(16),
-              bottomLeft: Radius.circular(16),
-              bottomRight: Radius.circular(4),
+          margin: const EdgeInsets.only(bottom: 16, left: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+          decoration: const BoxDecoration(
+            color: AppColors.ink,
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(14),
+              topRight: Radius.circular(14),
+              bottomLeft: Radius.circular(14),
+              bottomRight: Radius.circular(3),
             ),
+            boxShadow: [
+              BoxShadow(color: AppColors.burnt, offset: Offset(2, 2)),
+            ],
           ),
           child: Text(
             message.text,
-            style: TextStyle(color: colorScheme.onPrimary, fontSize: 14.5),
+            style: _f(15, color: AppColors.cream, height: 1.4),
           ),
         ),
       );
     }
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 16, right: 24),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLow,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(16),
-            topRight: Radius.circular(16),
-            bottomLeft: Radius.circular(4),
-            bottomRight: Radius.circular(16),
-          ),
-          border: Border.all(color: colorScheme.outlineVariant),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (message.text.isEmpty && message.isStreaming)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colorScheme.primary,
-                    ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildBotAvatar(),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 18, right: 14),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(
+              color: AppColors.paper,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(3),
+                topRight: Radius.circular(14),
+                bottomLeft: Radius.circular(14),
+                bottomRight: Radius.circular(14),
+              ),
+              border: Border.all(color: AppColors.ink, width: 1.2),
+              boxShadow: const [
+                BoxShadow(color: AppColors.amber, offset: Offset(2, 2)),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (message.text.isEmpty && message.isStreaming)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.burnt,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Mencari panduan Coretax...',
+                        style: _f(
+                          13.5,
+                          color: AppColors.ink.withOpacity(0.75),
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  MarkdownBody(
+                    data: message.text + (message.isStreaming ? ' ▍' : ''),
+                    selectable: true,
+                    styleSheet: _markdownStyle(),
                   ),
-                  const SizedBox(width: 8),
+                if (!message.isStreaming && message.sources.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _buildOrnamentDivider(),
+                  const SizedBox(height: 10),
                   Text(
-                    'Mencari panduan Coretax...',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontStyle: FontStyle.italic,
-                      color: Colors.grey.shade700,
-                    ),
+                    'Sumber Referensi',
+                    style: _f(14, color: AppColors.burnt, letterSpacing: 0.3),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: message.sources.map(_buildSourceChip).toList(),
                   ),
                 ],
-              )
-            else
-              MarkdownBody(
-                data: message.text + (message.isStreaming ? ' ▍' : ''),
-                selectable: true,
-                styleSheet: MarkdownStyleSheet(
-                  p: const TextStyle(fontSize: 14.5, height: 1.45),
-                  listBullet: const TextStyle(fontSize: 14.5),
-                ),
-              ),
-            if (!message.isStreaming && message.sources.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Divider(height: 1),
-              const SizedBox(height: 8),
-              Text(
-                'Sumber Referensi:',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: message.sources.map((src) {
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.menu_book_rounded,
-                          size: 13,
-                          color: colorScheme.onSecondaryContainer,
-                        ),
-                        const SizedBox(width: 5),
-                        Flexible(
-                          child: Text(
-                            '${src.modul} • ${src.halaman}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: colorScheme.onSecondaryContainer,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ],
+              ],
+            ),
+          ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildSourceChip(SourceCitation src) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.cream,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppColors.burnt, width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.menu_book_rounded, size: 14, color: AppColors.burnt),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '${src.modul} • ${src.halaman}',
+              style: _f(12.5),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildInputBar(ColorScheme colorScheme) {
-    return SafeArea(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-        decoration: BoxDecoration(
-          color: colorScheme.surface,
-          border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _sendMessage(),
-                enabled: !_isGenerating,
-                decoration: InputDecoration(
-                  hintText: 'Tulis pertanyaan seputar Coretax...',
-                  hintStyle: const TextStyle(fontSize: 14),
-                  filled: true,
-                  fillColor: colorScheme.surfaceContainerLow,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 11,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide.none,
+  Widget _buildInputBar() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.cream,
+        border: Border(top: BorderSide(color: AppColors.ink, width: 1.2)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _sendMessage(),
+                  enabled: !_isGenerating,
+                  style: _f(15),
+                  cursorColor: AppColors.burnt,
+                  decoration: InputDecoration(
+                    hintText: 'Tulis pertanyaan seputar Coretax...',
+                    hintStyle: _f(14.5, color: AppColors.ink.withOpacity(0.5)),
+                    filled: true,
+                    fillColor: AppColors.paper,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: AppColors.ink,
+                        width: 1.2,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: AppColors.ink,
+                        width: 1.2,
+                      ),
+                    ),
+                    disabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: AppColors.line,
+                        width: 1,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: AppColors.burnt,
+                        width: 2,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _isGenerating ? null : () => _sendMessage(),
-              style: FilledButton.styleFrom(
-                shape: const CircleBorder(),
-                padding: const EdgeInsets.all(13),
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: _isGenerating ? null : () => _sendMessage(),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: _isGenerating
+                        ? AppColors.paperDeep
+                        : AppColors.amber,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.ink, width: 1.2),
+                    boxShadow: _isGenerating
+                        ? const []
+                        : const [
+                            BoxShadow(
+                              color: AppColors.ink,
+                              offset: Offset(2, 2),
+                            ),
+                          ],
+                  ),
+                  child: Icon(
+                    Icons.send_rounded,
+                    size: 22,
+                    color: _isGenerating
+                        ? AppColors.ink.withOpacity(0.4)
+                        : AppColors.ink,
+                  ),
+                ),
               ),
-              child: const Icon(Icons.send_rounded, size: 20),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
